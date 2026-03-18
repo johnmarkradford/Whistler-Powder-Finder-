@@ -12,12 +12,76 @@ interface TerrainMapProps {
   satellite: boolean;
   showPistes: boolean;
   routeGeoJson?: GeoJSON.FeatureCollection | null;
+  zoneOpacity?: number;
 }
 
 const WHISTLER_BOUNDS: maplibregl.LngLatBoundsLike = [
   [-123.02, 50.03],
   [-122.83, 50.13],
 ];
+
+// Danger fill colors with explicit rgba for map fill layer (more vibrant)
+const DANGER_FILL_COLORS = [
+  'rgba(71,85,105,0.0)',      // 0 - no rating
+  'rgba(22,163,74,1)',        // 1 - LOW - green
+  'rgba(202,138,4,1)',        // 2 - MODERATE - amber
+  'rgba(234,88,12,1)',        // 3 - CONSIDERABLE - orange
+  'rgba(220,38,38,1)',        // 4 - HIGH - red
+  'rgba(127,29,29,1)',        // 5 - EXTREME - dark red
+];
+
+/** Create a GeoJSON circle polygon around a center point. */
+function makeCirclePolygon(
+  lng: number,
+  lat: number,
+  radiusKm: number,
+  properties: Record<string, unknown>,
+  steps = 48,
+): GeoJSON.Feature<GeoJSON.Polygon> {
+  const coords: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const angle = (i / steps) * 2 * Math.PI;
+    const dLat = (radiusKm / 111.32) * Math.cos(angle);
+    const dLng = (radiusKm / (111.32 * Math.cos((lat * Math.PI) / 180))) * Math.sin(angle);
+    coords.push([lng + dLng, lat + dLat]);
+  }
+  return {
+    type: 'Feature',
+    geometry: { type: 'Polygon', coordinates: [coords] },
+    properties,
+  };
+}
+
+/** Build zone GeoJSON FeatureCollection colored by danger level. */
+function buildZoneFeatures(forecast: ForecastData | null): GeoJSON.FeatureCollection {
+  const features = ZONES.map(zone => {
+    // Use elevation-appropriate danger level based on zone span (proxy for altitude)
+    let dangerLevel = 0;
+    if (forecast) {
+      if (zone.span >= 0.035) {
+        dangerLevel = forecast.dangerAlp;   // alpine zones
+      } else if (zone.span >= 0.022) {
+        dangerLevel = forecast.dangerTln;   // treeline zones
+      } else {
+        dangerLevel = forecast.dangerBtl;   // below treeline zones
+      }
+    }
+
+    const dangerColor = DANGER_FILL_COLORS[dangerLevel] || DANGER_FILL_COLORS[0];
+    const outlineColor = zone.mountain === 'whistler' ? '#38bdf8' : '#a78bfa';
+    const radiusKm = zone.span * 111 / 2;
+
+    return makeCirclePolygon(zone.lng, zone.lat, radiusKm, {
+      id: zone.id,
+      mountain: zone.mountain,
+      dangerLevel,
+      dangerColor,
+      outlineColor,
+    });
+  });
+
+  return { type: 'FeatureCollection', features };
+}
 
 export default function TerrainMap({
   selectedZone,
@@ -26,6 +90,7 @@ export default function TerrainMap({
   satellite,
   showPistes,
   routeGeoJson,
+  zoneOpacity = 0.32,
 }: TerrainMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -102,7 +167,36 @@ export default function TerrainMap({
         },
       });
 
-      // Add zone circle sources
+      // Zone polygon source (danger-level shading)
+      map.addSource('zone-polygons', {
+        type: 'geojson',
+        data: buildZoneFeatures(null),
+      });
+
+      // Zone fill layer — semi-transparent danger color
+      map.addLayer({
+        id: 'zone-fills',
+        type: 'fill',
+        source: 'zone-polygons',
+        paint: {
+          'fill-color': ['get', 'dangerColor'],
+          'fill-opacity': zoneOpacity,
+        },
+      });
+
+      // Zone outline layer — mountain accent color
+      map.addLayer({
+        id: 'zone-outlines',
+        type: 'line',
+        source: 'zone-polygons',
+        paint: {
+          'line-color': ['get', 'outlineColor'],
+          'line-width': 1.5,
+          'line-opacity': 0.7,
+        },
+      });
+
+      // Add zone circle sources (interactive markers)
       map.addSource('zones', {
         type: 'geojson',
         data: {
@@ -169,7 +263,7 @@ export default function TerrainMap({
         paint: { 'line-color': '#f59e0b', 'line-width': 2, 'line-opacity': 0.9 },
       });
 
-      // Zone label layer
+      // Zone label layer (on top of fills)
       map.addLayer({
         id: 'zone-labels',
         type: 'symbol',
@@ -222,6 +316,25 @@ export default function TerrainMap({
     }
   }, [showPistes, mapReady]);
 
+  // Update zone polygon fills when forecast changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const src = map.getSource('zone-polygons') as maplibregl.GeoJSONSource | undefined;
+    if (src) {
+      src.setData(buildZoneFeatures(forecast));
+    }
+  }, [forecast, mapReady]);
+
+  // Update zone fill opacity when prop changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (map.getLayer('zone-fills')) {
+      map.setPaintProperty('zone-fills', 'fill-opacity', zoneOpacity);
+    }
+  }, [zoneOpacity, mapReady]);
+
   // Update zone markers
   useEffect(() => {
     const map = mapRef.current;
@@ -234,30 +347,36 @@ export default function TerrainMap({
     ZONES.forEach(zone => {
       const el = document.createElement('div');
       el.className = 'zone-marker';
+
+      let dangerLevel = 0;
+      if (forecast) {
+        if (zone.span >= 0.035) dangerLevel = forecast.dangerAlp;
+        else if (zone.span >= 0.022) dangerLevel = forecast.dangerTln;
+        else dangerLevel = forecast.dangerBtl;
+      }
+
+      const isSelected = selectedZone?.id === zone.id;
+      const accentColor = zone.mountain === 'whistler' ? '#38bdf8' : '#a78bfa';
+      const borderColor = dangerLevel > 0 ? (DANGER_COLORS[dangerLevel] || accentColor) : accentColor;
+
       el.style.cssText = `
-        width: 28px; height: 28px; border-radius: 50%;
-        border: 2px solid ${zone.mountain === 'whistler' ? '#38bdf8' : '#a78bfa'};
-        background: rgba(8,14,28,0.85);
+        width: ${isSelected ? '34px' : '28px'};
+        height: ${isSelected ? '34px' : '28px'};
+        border-radius: 50%;
+        border: 2px solid ${borderColor};
+        background: rgba(8,14,28,0.88);
         cursor: pointer;
         display: flex; align-items: center; justify-content: center;
         transition: all 0.15s;
         font-family: 'Space Mono', monospace;
         font-size: 9px;
-        color: ${zone.mountain === 'whistler' ? '#38bdf8' : '#a78bfa'};
+        color: ${dangerLevel > 0 ? DANGER_COLORS[dangerLevel] : accentColor};
         font-weight: bold;
+        box-shadow: 0 0 ${isSelected ? '10px 2px' : '6px 0'} ${borderColor}55;
+        z-index: ${isSelected ? 10 : 1};
       `;
 
-      // Show danger level if forecast available
-      if (forecast) {
-        const level = forecast.dangerAlp;
-        el.style.borderColor = DANGER_COLORS[level] || '#475569';
-        el.textContent = String(level || '?');
-      }
-
-      if (selectedZone?.id === zone.id) {
-        el.style.transform = 'scale(1.4)';
-        el.style.zIndex = '10';
-      }
+      el.textContent = dangerLevel > 0 ? String(dangerLevel) : '?';
 
       el.addEventListener('click', () => onZoneSelect(zone));
 
@@ -269,15 +388,20 @@ export default function TerrainMap({
     });
   }, [mapReady, forecast, selectedZone, onZoneSelect]);
 
-  // Fly to selected zone
+  // Fly to selected zone with mountain-appropriate bearing
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !selectedZone) return;
+
+    // Adjust bearing based on mountain to show terrain face correctly
+    const bearing = selectedZone.mountain === 'blackcomb' ? 15 : -20;
+
     map.flyTo({
       center: [selectedZone.lng, selectedZone.lat],
       zoom: 14,
-      pitch: 60,
-      duration: 1200,
+      pitch: 62,
+      bearing,
+      duration: 1400,
     });
   }, [selectedZone, mapReady]);
 

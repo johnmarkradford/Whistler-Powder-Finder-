@@ -62,7 +62,7 @@ export default function Sidebar({
       {/* Header */}
       <div className="px-4 pt-4 pb-3" style={{ borderBottom: '1px solid var(--border)' }}>
         <div className="flex items-baseline gap-2 mb-1">
-          <span className="font-oswald font-bold text-xl tracking-widest text-text-primary">
+          <span className="font-oswald font-bold tracking-widest text-text-primary" style={{ fontSize: 'clamp(16px, 1.4vw, 22px)' }}>
             WHISTLER BC
           </span>
           <span className="font-mono text-xs" style={{ color: 'var(--accent-b)' }}>CMD</span>
@@ -99,15 +99,19 @@ export default function Sidebar({
 
       {/* Zone selector */}
       <div className="px-3 py-2" style={{ borderBottom: '1px solid var(--border)' }}>
-        <div className="label mb-1.5">ZONES</div>
-        <div className="space-y-1">
-          <div className="label" style={{ fontSize: '9px', color: 'var(--accent-w)' }}>WHISTLER</div>
+        <div className="label mb-1.5">TERRAIN ZONES</div>
+        <div className="space-y-1.5">
+          <div className="label" style={{ fontSize: '9px', color: 'var(--accent-w)', letterSpacing: '0.1em' }}>
+            ◈ WHISTLER
+          </div>
           <div className="flex flex-wrap gap-1 mb-1">
             {whistlerZones.map(z => (
               <ZoneChip key={z.id} zone={z} selected={selectedZone?.id === z.id} onClick={() => onZoneSelect(z)} accent="var(--accent-w)" />
             ))}
           </div>
-          <div className="label" style={{ fontSize: '9px', color: 'var(--accent-b)' }}>BLACKCOMB</div>
+          <div className="label" style={{ fontSize: '9px', color: 'var(--accent-b)', letterSpacing: '0.1em' }}>
+            ◈ BLACKCOMB
+          </div>
           <div className="flex flex-wrap gap-1">
             {blackcombZones.map(z => (
               <ZoneChip key={z.id} zone={z} selected={selectedZone?.id === z.id} onClick={() => onZoneSelect(z)} accent="var(--accent-b)" />
@@ -134,7 +138,7 @@ export default function Sidebar({
       </div>
 
       {/* Tab content */}
-      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
+      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3" style={{ fontSize: 'clamp(11px, 1vw, 14px)' }}>
         {tab === 'hazard' && (
           <HazardTab
             forecast={forecast}
@@ -161,19 +165,32 @@ export default function Sidebar({
   );
 }
 
+/** Abbreviate zone name to fit in a chip — show first 2 words, max ~12 chars */
+function chipLabel(name: string): string {
+  const words = name.split(' ');
+  if (words.length === 1) return words[0];
+  const twoWords = words.slice(0, 2).join(' ');
+  return twoWords.length <= 13 ? twoWords : words[0];
+}
+
 function ZoneChip({ zone, selected, onClick, accent }: { zone: Zone; selected: boolean; onClick: () => void; accent: string }) {
   return (
     <button
       onClick={onClick}
-      className="px-1.5 py-0.5 rounded text-xs font-mono transition-all"
+      title={zone.name}
+      className="px-2 py-1 rounded font-mono transition-all"
       style={{
-        background: selected ? `${accent}22` : 'transparent',
+        background: selected ? `${accent}20` : 'rgba(8,14,28,0.5)',
         border: `1px solid ${selected ? accent : 'var(--border)'}`,
         color: selected ? accent : 'var(--text-dim)',
         fontSize: '10px',
+        letterSpacing: '0.04em',
+        boxShadow: selected ? `0 0 8px ${accent}33` : 'none',
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
       }}
     >
-      {zone.name.split(' ')[0]}
+      {chipLabel(zone.name)}
     </button>
   );
 }

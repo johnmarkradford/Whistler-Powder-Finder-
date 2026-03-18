@@ -5,6 +5,7 @@ import { useWeather } from './hooks/useWeather';
 import { useRouteAnalysis } from './hooks/useRouteAnalysis';
 import TerrainMap from './components/TerrainMap';
 import Sidebar from './components/Sidebar';
+import MapLegend from './components/MapLegend';
 
 const DEFAULT_LAT = FULL_EXTENT_CENTER.lat;
 const DEFAULT_LNG = FULL_EXTENT_CENTER.lng;
@@ -13,6 +14,7 @@ export default function App() {
   const [selectedZone, setSelectedZone] = useState<Zone | null>(ZONES[0]);
   const [satellite, setSatellite] = useState(false);
   const [showPistes, setShowPistes] = useState(false);
+  const [zoneOpacity, setZoneOpacity] = useState(0.32);
 
   const activeLat = selectedZone?.lat ?? DEFAULT_LAT;
   const activeLng = selectedZone?.lng ?? DEFAULT_LNG;
@@ -33,8 +35,11 @@ export default function App() {
 
   return (
     <div className="flex w-full h-full" style={{ background: 'var(--bg-deep)' }}>
-      {/* Sidebar */}
-      <div className="w-72 flex-shrink-0 h-full overflow-hidden">
+      {/* Sidebar — wider on desktop for better readability */}
+      <div
+        className="flex-shrink-0 h-full overflow-hidden"
+        style={{ width: 'clamp(280px, 22vw, 360px)', minWidth: '280px' }}
+      >
         <Sidebar
           selectedZone={selectedZone}
           onZoneSelect={handleZoneSelect}
@@ -65,7 +70,11 @@ export default function App() {
           satellite={satellite}
           showPistes={showPistes}
           routeGeoJson={route.analysis?.geoJson ?? null}
+          zoneOpacity={zoneOpacity}
         />
+
+        {/* Floating map legend */}
+        <MapLegend zoneOpacity={zoneOpacity} onOpacityChange={setZoneOpacity} />
 
         {/* Status bar */}
         <div
